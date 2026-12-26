@@ -26,7 +26,7 @@ export interface HostView {
     category: string;
     points: number;
     text: string;
-    answer: string | null;
+    answer: string | string[] | null;
     revealedText: string;
     fullyRevealed: boolean;
     buzzedPlayerId: string | null;
