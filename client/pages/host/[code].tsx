@@ -3,6 +3,11 @@ import { useRouter } from "next/router";
 import { getSocket } from "../../lib/socket";
 import { HostView } from "../../lib/types";
 
+// Some questions accept several answers, e.g. ["70", "72"] is shown as "70 or 72".
+function formatAnswer(answer: string | string[] | null): string {
+  return Array.isArray(answer) ? answer.join(" or ") : answer ?? "";
+}
+
 export default function HostPage() {
   const router = useRouter();
   const { code, token } = router.query as { code?: string; token?: string };
@@ -215,7 +220,7 @@ export default function HostPage() {
                     ❌ Nobody got it
                   </div>
                 )}
-                <div className="answer-reveal">Answer: {view.currentQuestion.answer}</div>
+                <div className="answer-reveal">Answer: {formatAnswer(view.currentQuestion.answer)}</div>
                 <div className="answer-row">
                   <button className="btn-primary" onClick={continueToBoard}>
                     Continue
