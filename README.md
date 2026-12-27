@@ -27,13 +27,21 @@ npm run dev        # starts on http://localhost:4000
 
 # terminal 2
 cd client
-cp .env.local.example .env.local   # already points at localhost:4000
 npm install
 npm run dev         # starts on http://localhost:3000
 ```
 
-Open `http://localhost:3000` in one tab to host, and in other tabs/devices (on the same
-network, using your computer's local IP instead of localhost) to join as players.
+Open `http://localhost:3000` in one tab to host, and in other tabs to join as players. The
+client connects to `http://localhost:4000` by default, so no extra setup is needed.
+
+To join from other devices on the same network, create `client/.env.local` with your
+computer's local IP, then restart the client:
+
+```
+NEXT_PUBLIC_SERVER_URL=http://YOUR_LOCAL_IP:4000
+```
+
+Then open `http://YOUR_LOCAL_IP:3000` on every device, including the host.
 
 ## 3. Deploy
 
