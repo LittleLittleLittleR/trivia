@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
-import { getSocket } from "../../lib/socket";
+import { getSocket, keepJoined } from "../../lib/socket";
 import { PlayerView } from "../../lib/types";
 
 export default function PlayerPage() {
@@ -8,6 +8,9 @@ export default function PlayerPage() {
   const { code } = router.query as { code?: string };
   const [view, setView] = useState<PlayerView | null>(null);
   const [error, setError] = useState("");
+  // False while the connection is down. Taps are ignored then, because Socket.io would save them up
+  // and replay them later, perhaps as a buzz on a different question.
+  const [joined, setJoined] = useState(false);
   const [needsName, setNeedsName] = useState(false);
   const [nameInput, setNameInput] = useState("");
   const [playerId, setPlayerId] = useState<string | null>(null);
@@ -26,18 +29,26 @@ export default function PlayerPage() {
     socket.on("state", onState);
     socket.on("game_ended", onEnded);
 
-    const stored = sessionStorage.getItem(`trivia_player_${code}`);
-    if (stored) {
+    function join() {
+      // Read this every time: the player may have joined with the form below since the page opened.
+      const stored = sessionStorage.getItem(`trivia_player_${code}`);
+      if (!stored) return;
       const { playerId: pid } = JSON.parse(stored);
       setPlayerId(pid);
       socket.emit("player_rejoin", { code, playerId: pid }, (res: any) => {
-        if (!res?.ok) setNeedsName(true);
+        if (res?.ok) {
+          setJoined(true);
+        } else {
+          setNeedsName(true);
+          setError("Could not rejoin this game. It may have ended.");
+        }
       });
-    } else {
-      setNeedsName(true);
     }
+    if (!sessionStorage.getItem(`trivia_player_${code}`)) setNeedsName(true);
+    const stopRejoining = keepJoined(socket, join, () => setJoined(false));
 
     return () => {
+      stopRejoining();
       socket.off("state", onState);
       socket.off("game_ended", onEnded);
     };
@@ -54,18 +65,20 @@ export default function PlayerPage() {
       }
       sessionStorage.setItem(`trivia_player_${code}`, JSON.stringify({ playerId: res.playerId, name }));
       setPlayerId(res.playerId);
+      setJoined(true);
       setNeedsName(false);
+      setError("");
     });
   }
 
   function handleBuzz() {
-    if (!playerId || !code) return;
+    if (!joined || !playerId || !code) return;
     const socket = getSocket();
     socket.emit("buzz", { code, playerId });
   }
 
   function leaveGame() {
-    if (!confirm("Leave the game?")) return;
+    if (!joined || !confirm("Leave the game?")) return;
     if (!playerId || !code) return;
     const socket = getSocket();
     socket.emit("leave_game", { code, playerId }, () => {
@@ -110,19 +123,21 @@ export default function PlayerPage() {
   const picker = view.players.find((p) => p.id === view.currentPickerId);
   const isPicker = picker?.id === view.you?.id;
 
+  const buzzerState = joined ? view.buzzerState : "disabled";
+
   let statusText = "";
   if (view.phase === "LOBBY") statusText = "Waiting for host to start the game...";
   else if (view.phase === "BOARD") statusText = isPicker ? "Your pick! Tell the host a category & points." : `${picker?.name || "Someone"} is picking...`;
-  else if (view.phase === "REVEALING") statusText = view.buzzerState === "ready" ? "Buzz in when you know it!" : "Question revealing...";
-  else if (view.phase === "BUZZED") statusText = view.buzzerState === "locked_you" ? "Tell the host your answer!" : "Someone else is answering...";
+  else if (view.phase === "REVEALING") statusText = buzzerState === "ready" ? "Buzz in when you know it!" : "Question revealing...";
+  else if (view.phase === "BUZZED") statusText = buzzerState === "locked_you" ? "Tell the host your answer!" : "Someone else is answering...";
   else if (view.phase === "REVEAL_ANSWER") statusText = "Answer revealed on host screen";
 
   const buzzerClass =
-    view.buzzerState === "ready"
+    buzzerState === "ready"
       ? "green"
-      : view.buzzerState === "locked_you"
+      : buzzerState === "locked_you"
       ? "yellow-you"
-      : view.buzzerState === "locked_other"
+      : buzzerState === "locked_other"
       ? "yellow-other"
       : "red";
 
@@ -150,15 +165,17 @@ export default function PlayerPage() {
         ))}
       </div>
 
+      {!joined && <div className="connection-banner" role="status">Connection lost. Reconnecting...</div>}
+
       <div className="player-status">{statusText}</div>
 
       <div className="buzzer-wrap">
         <button
           className={`buzzer ${buzzerClass}`}
           onClick={handleBuzz}
-          disabled={view.buzzerState !== "ready"}
+          disabled={buzzerState !== "ready"}
         >
-          {view.buzzerState === "ready" ? "BUZZ!" : view.buzzerState === "locked_you" ? "ANSWERING" : "WAIT"}
+          {buzzerState === "ready" ? "BUZZ!" : buzzerState === "locked_you" ? "ANSWERING" : "WAIT"}
         </button>
       </div>
 

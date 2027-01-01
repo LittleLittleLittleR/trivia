@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
-import { getSocket } from "../../lib/socket";
+import { getSocket, keepJoined } from "../../lib/socket";
 import { HostView } from "../../lib/types";
 
 // Some questions accept several answers, e.g. ["70", "72"] is shown as "70 or 72".
@@ -13,6 +13,9 @@ export default function HostPage() {
   const { code, token } = router.query as { code?: string; token?: string };
   const [view, setView] = useState<HostView | null>(null);
   const [error, setError] = useState("");
+  // False while the connection is down. Clicks are ignored then, because Socket.io would save them up
+  // and replay them later, when the game may have moved on.
+  const [joined, setJoined] = useState(false);
   const [answerNote, setAnswerNote] = useState("");
 
   useEffect(() => {
@@ -27,17 +30,28 @@ export default function HostPage() {
     }
     socket.on("state", onState);
     socket.on("game_ended", onEnded);
-    socket.emit("host_join", { code, token }, (res: any) => {
-      if (!res?.ok) setError(res?.error || "Could not connect as host");
-    });
+    function join() {
+      socket.emit("host_join", { code, token }, (res: any) => {
+        if (res?.ok) {
+          setJoined(true);
+          setError("");
+        } else {
+          setView(null);
+          setError("Could not connect to this game. It may have ended.");
+        }
+      });
+    }
+    const stopRejoining = keepJoined(socket, join, () => setJoined(false));
 
     return () => {
+      stopRejoining();
       socket.off("state", onState);
       socket.off("game_ended", onEnded);
     };
   }, [router.isReady, code, token]);
 
   function startGame() {
+    if (!joined) return;
     const socket = getSocket();
     socket.emit("start_game", { code, token }, (res: any) => {
       if (!res?.ok) setError(res?.error || "Could not start game");
@@ -45,6 +59,7 @@ export default function HostPage() {
   }
 
   function selectCell(category: string, points: number) {
+    if (!joined) return;
     const socket = getSocket();
     socket.emit("select_cell", { code, token, category, points }, (res: any) => {
       if (!res?.ok) setError(res?.error || "Could not select cell");
@@ -52,22 +67,25 @@ export default function HostPage() {
   }
 
   function submitGuess() {
-    if (answerNote.trim().length === 0) return;
+    if (!joined || answerNote.trim().length === 0) return;
     const socket = getSocket();
     socket.emit("submit_guess", { code, token, guess: answerNote }, () => setAnswerNote(""));
   }
 
   function forceReveal() {
+    if (!joined) return;
     const socket = getSocket();
     socket.emit("force_reveal", { code, token });
   }
 
   function continueToBoard() {
+    if (!joined) return;
     const socket = getSocket();
     socket.emit("continue_to_board", { code, token });
   }
 
   function endGame() {
+    if (!joined) return;
     if (!confirm("End the game for everyone? This can't be undone.")) return;
     const socket = getSocket();
     socket.emit("end_game", { code, token }, (res: any) => {
@@ -89,6 +107,7 @@ export default function HostPage() {
   return (
     <div className={`host-page ${view.phase === "BOARD" ? "board-mode" : ""}`}>
       <div className="host-header">
+        {!joined && <div className="connection-banner" role="status">Connection lost. Reconnecting...</div>}
         <div className="host-top-row">
           <div className="brand" style={{ fontSize: "1.3rem", marginBottom: 2 }}>🏆 TRIVIA SHOWDOWN — HOST</div>
           <button className="btn-danger btn-small" onClick={endGame}>

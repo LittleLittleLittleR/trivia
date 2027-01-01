@@ -103,6 +103,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .error-msg { color: #ff8fa3; font-size: 0.9rem; margin-top: 8px; }
 
+.connection-banner {
+  margin: 0 auto 14px; padding: 8px 16px; border-radius: 10px; width: fit-content;
+  background: rgba(230,57,70,0.2); border: 1px solid rgba(230,57,70,0.6); font-weight: 700;
+}
+
 .hint { color: #8a83b8; font-size: 0.8rem; margin-top: 18px; text-align: center; line-height: 1.5; }
 
 /* ---------- Scoreboard ---------- */

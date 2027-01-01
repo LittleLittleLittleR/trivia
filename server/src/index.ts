@@ -230,8 +230,30 @@ function checkAuth(lobby: Lobby | undefined, token: string): lobby is Lobby {
   return !!lobby && lobby.hostToken === token;
 }
 
+type Ack = (response: object) => void;
+
+/**
+ * Registers a handler for a browser event. Use this instead of socket.on.
+ *
+ * An error thrown inside a plain socket.on handler stops the whole process, which ends every game.
+ * Here, only the one request fails, and every other game carries on.
+ */
+function handle(socket: Socket, event: string, handler: (data: any, cb?: Ack) => void) {
+  socket.on(event, (...args: unknown[]) => {
+    const last = args[args.length - 1];
+    const cb = typeof last === "function" ? (last as Ack) : undefined;
+    const data = args[0] && typeof args[0] === "object" ? args[0] : {};
+    try {
+      handler(data, cb);
+    } catch (err) {
+      console.error(`Could not handle "${event}":`, err);
+      cb?.({ ok: false, error: "Invalid request" });
+    }
+  });
+}
+
 io.on("connection", (socket: Socket) => {
-  socket.on("create_lobby", (_data, cb) => {
+  handle(socket, "create_lobby", (_data, cb) => {
     const code = genCode();
     const hostToken = genToken();
     const lobby: Lobby = {
@@ -254,7 +276,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("host_join", ({ code, token }, cb) => {
+  handle(socket, "host_join", ({ code, token }, cb) => {
     const lobby = lobbies.get(code);
     if (!checkAuth(lobby, token)) return cb?.({ ok: false, error: "Invalid host token" });
     lobby.hostSocketId = socket.id;
@@ -263,13 +285,13 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("get_lobby_info", ({ code }, cb) => {
+  handle(socket, "get_lobby_info", ({ code }, cb) => {
     const lobby = lobbies.get(code);
     if (!lobby) return cb?.({ ok: false, error: "Lobby not found" });
     cb?.({ ok: true, players: publicPlayers(lobby) });
   });
 
-  socket.on("join_lobby", ({ code, name }, cb) => {
+  handle(socket, "join_lobby", ({ code, name }, cb) => {
     const lobby = lobbies.get(code);
     if (!lobby) return cb?.({ ok: false, error: "Lobby not found" });
     if (lobby.phase !== "LOBBY") return cb?.({ ok: false, error: "Game already started" });
@@ -285,7 +307,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("player_rejoin", ({ code, playerId }, cb) => {
+  handle(socket, "player_rejoin", ({ code, playerId }, cb) => {
     const lobby = lobbies.get(code);
     const player = lobby?.players.find((p) => p.id === playerId);
     if (!lobby || !player) return cb?.({ ok: false, error: "Could not rejoin" });
@@ -296,7 +318,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("start_game", ({ code, token }, cb) => {
+  handle(socket, "start_game", ({ code, token }, cb) => {
     const lobby = lobbies.get(code);
     if (!checkAuth(lobby, token)) return cb?.({ ok: false, error: "Not authorized" });
     if (lobby.players.length === 0) return cb?.({ ok: false, error: "Need at least 1 player" });
@@ -306,7 +328,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("select_cell", ({ code, token, category, points }, cb) => {
+  handle(socket, "select_cell", ({ code, token, category, points }, cb) => {
     const lobby = lobbies.get(code);
     if (!checkAuth(lobby, token)) return cb?.({ ok: false, error: "Not authorized" });
     if (lobby.phase !== "BOARD") return cb?.({ ok: false, error: "Not in board phase" });
@@ -331,7 +353,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("buzz", ({ code, playerId }, cb) => {
+  handle(socket, "buzz", ({ code, playerId }, cb) => {
     const lobby = lobbies.get(code);
     if (!lobby || !lobby.currentQuestion) return cb?.({ ok: false });
     if (lobby.phase !== "REVEALING") return cb?.({ ok: false, error: "Buzzer not active" });
@@ -343,7 +365,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("submit_guess", ({ code, token, guess }, cb) => {
+  handle(socket, "submit_guess", ({ code, token, guess }, cb) => {
     const lobby = lobbies.get(code);
     if (!checkAuth(lobby, token)) return cb?.({ ok: false, error: "Not authorized" });
     const cq = lobby.currentQuestion;
@@ -373,7 +395,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("force_reveal", ({ code, token }, cb) => {
+  handle(socket, "force_reveal", ({ code, token }, cb) => {
     const lobby = lobbies.get(code);
     if (!checkAuth(lobby, token)) return cb?.({ ok: false, error: "Not authorized" });
     const cq = lobby.currentQuestion;
@@ -386,7 +408,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("continue_to_board", ({ code, token }, cb) => {
+  handle(socket, "continue_to_board", ({ code, token }, cb) => {
     const lobby = lobbies.get(code);
     if (!checkAuth(lobby, token)) return cb?.({ ok: false, error: "Not authorized" });
     const cq = lobby.currentQuestion;
@@ -401,7 +423,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("leave_game", ({ code, playerId }, cb) => {
+  handle(socket, "leave_game", ({ code, playerId }, cb) => {
     const lobby = lobbies.get(code);
     if (!lobby) return cb?.({ ok: false, error: "Lobby not found" });
     removePlayer(lobby, playerId);
@@ -410,7 +432,7 @@ io.on("connection", (socket: Socket) => {
     broadcast(lobby);
   });
 
-  socket.on("end_game", ({ code, token }, cb) => {
+  handle(socket, "end_game", ({ code, token }, cb) => {
     const lobby = lobbies.get(code);
     if (!checkAuth(lobby, token)) return cb?.({ ok: false, error: "Not authorized" });
     clearRevealTimer(lobby);
