@@ -210,14 +210,14 @@ stateDiagram-v2
 | Home page | `create_lobby` | Creates a lobby and returns its code and host link details |
 | Home page | `get_lobby_info` | Lists a lobby's players, used to check for a taken name |
 | Home or player page | `join_lobby` | Adds a player before the game starts |
-| Host | `host_join` | Connects the host page to its lobby, including after a refresh |
+| Host | `host_join` | Connects the host page to its lobby, including after a refresh or a dropped connection |
 | Host | `start_game` | Opens the board and picks a random first player |
 | Host | `select_cell` | Opens a question and starts the countdown |
 | Host | `submit_guess` | Checks the typed guess and updates the score |
 | Host | `force_reveal` | Ends the question and shows the answer |
 | Host | `continue_to_board` | Returns to the board and sets who picks next |
 | Host | `end_game` | Closes the lobby for everyone |
-| Player | `player_rejoin` | Reconnects a player after a refresh |
+| Player | `player_rejoin` | Reconnects a player after a refresh or a dropped connection |
 | Player | `buzz` | Buzzes in |
 | Player | `leave_game` | Removes the player and their score |
 | Server | `state` | Sends the latest view of the game to the host or a player |
@@ -233,6 +233,7 @@ server/src/
   index.ts          Game rules, timers and all socket events
   questions.ts      Categories, questions and accepted answers
   types.ts          Lobby state, and the views sent to browsers
+server/test/        Server tests
 client/
   pages/index.tsx          Home page: host or join
   pages/host/[code].tsx    Host screen
@@ -240,6 +241,7 @@ client/
   lib/socket.ts            The one shared connection per browser tab
   lib/types.ts             Copy of the view types used by the pages
   styles/globals.css       All styling
+  test/                    Test for the rejoin helper
 ```
 
 Where to make common changes:
@@ -253,13 +255,14 @@ Where to make common changes:
 
 ### Check your changes
 
-There are **no automated tests**. Before you commit, build both parts, which also type-checks them.
-Stop the development client first, because it shares the `.next` folder with the build.
+Before you commit, run the tests and build both parts, which also type-checks them. The tests cover
+rejoining and how the server handles bad requests, not the whole game. Stop the development client
+first, because it shares the `.next` folder with the build.
 
 ```bash
 # From the trivia folder
-(cd server && npm run build)
-(cd client && npm run build)
+(cd server && npm test)    # builds the server first
+(cd client && npm test && npm run build)
 ```
 
 `npm run dev` in `server/` does not type-check, so a running server does not mean the types are right.
@@ -270,6 +273,7 @@ Then play a short game with a host and two player tabs, and check that:
 - [ ] a wrong guess locks out only that player, and the other can still buzz
 - [ ] when both players miss, the answer appears and the turn passes on
 - [ ] refreshing the host or a player mid-question brings them back
+- [ ] so does turning a player's Wi-Fi off and on again
 
 ## Deploying
 
@@ -298,7 +302,7 @@ Then host a game on the deployed site and join from a phone to confirm the two p
 
 | Limitation | What to do |
 | --- | --- |
-| Pages do not rejoin by themselves after a connection drop. A dropped player turns grey on the scoreboard. | **Refresh the page.** Scores and progress are kept. |
+| A dropped connection can take up to 45 seconds to be noticed. The page then shows **Connection lost** and rejoins by itself, with scores and progress kept. | Wait a moment, or **refresh the page** to rejoin at once. |
 | A player can only return in the **same browser tab**. | Keep the tab open until the game ends. |
 | The host needs the original host page to return. | Keep the host tab open, or save its address somewhere private. |
 | Games are lost if the server restarts or is redeployed. | Do not deploy or edit server files during a game. |
